@@ -1,6 +1,8 @@
 {
-  "appName": "Web App",
-  "packageName": "com.example.webapp",
+  "appName": "Ches",
+  "packageName": "cpom.web2apk.chesqltg",
   "orientation": "auto",
-  "permissions": ["internet", "network_state"]
+  "permissions": [
+    "wake_lock"
+  ]
 }

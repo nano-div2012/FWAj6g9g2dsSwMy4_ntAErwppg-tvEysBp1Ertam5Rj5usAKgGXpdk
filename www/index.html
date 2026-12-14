@@ -1,11 +1,76 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="id">
 <head>
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
-    <meta http-equiv="Refresh" content="0; url='https://example.com/'" />
-    <script>window.location.replace("https://example.com/");</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Catur</title>
+<style>
+:root{--light:#f0d9b5;--dark:#b58863;--accent:#facc15}
+*{box-sizing:border-box}body{margin:0;background:#101827;color:#f8fafc;font-family:system-ui,-apple-system,Segoe UI,sans-serif;display:flex;justify-content:center;padding:16px}
+main{width:min(100%,560px)}h1{text-align:center;margin:4px 0 12px;font-size:28px}.status{background:#1e293b;border-radius:12px;padding:12px;margin-bottom:12px;text-align:center;font-weight:700;min-height:48px}
+.board{display:grid;grid-template-columns:repeat(8,1fr);width:100%;border:3px solid #334155;border-radius:5px;overflow:hidden;touch-action:manipulation}
+.square{aspect-ratio:1;display:flex;align-items:center;justify-content:center;position:relative;border:0;padding:0;min-width:0;font-size:clamp(25px,8vw,52px);line-height:1;cursor:pointer;color:#111}
+.light{background:var(--light)}.dark{background:var(--dark)}.square.selected{box-shadow:inset 0 0 0 5px #facc15}.square.target:after{content:"";position:absolute;width:24%;height:24%;border-radius:50%;background:#166534aa}.square.capture:after{content:"";position:absolute;inset:4%;border:5px solid #166534aa;border-radius:50%}
+.white-piece{color:#fffdf4;text-shadow:1px 1px 1px #111,-1px -1px 1px #333,1px -1px 1px #333,-1px 1px 1px #333}
+.black-piece{color:#171717;text-shadow:0 1px 1px #eee}
+.coordinates{position:absolute;font-size:10px;left:3px;top:2px;color:#222;opacity:.8}
+.controls{display:flex;gap:8px;margin:12px 0;flex-wrap:wrap}.controls button,.promotion button{flex:1;min-width:80px;padding:12px 10px;border:0;border-radius:10px;background:#2563eb;color:white;font-weight:700;font-size:15px;cursor:pointer}.controls button.secondary{background:#334155}.controls button:disabled{opacity:.4}
+.moves{background:#1e293b;border-radius:12px;padding:12px;margin-top:12px}.moves h2{font-size:16px;margin:0 0 8px}.move-list{max-height:115px;overflow:auto;font-size:14px;color:#cbd5e1;line-height:1.7}
+.promotion{display:none;gap:8px;margin:10px 0}.promotion.show{display:flex}.promotion button{font-size:14px;background:#475569}
+.help{text-align:center;font-size:13px;color:#cbd5e1;margin-top:10px}
+</style>
 </head>
-<body style="margin:0;padding:0;background-color:#ffffff;display:flex;justify-content:center;align-items:center;height:100vh;font-family:sans-serif;">
-    Redirecting...
+<body>
+<main>
+<h1>♟ Game Catur</h1>
+<div id="status" class="status">Giliran Putih</div>
+<div id="board" class="board" aria-label="Papan catur"></div>
+<div id="promotion" class="promotion">
+<button data-piece="q">Menteri ♕</button><button data-piece="r">Benteng ♖</button><button data-piece="b">Gajah ♗</button><button data-piece="n">Kuda ♘</button>
+</div>
+<div class="controls">
+<button id="undo" class="secondary">↶ Kembali</button>
+<button id="restart">⟳ Mulai Ulang</button>
+</div>
+<div class="moves"><h2>Riwayat langkah</h2><div id="moveList" class="move-list">Belum ada langkah.</div></div>
+<div class="help">Pilih bidak, lalu pilih kotak tujuan yang disorot. Main bergantian dengan teman di satu perangkat.</div>
+</main>
+<script>
+const glyph={K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙",k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
+const files="abcdefgh";
+let board,turn,castle,ep,half,full,selected,legalMoves,history,moves,gameOver,promotionMoves;
+const initialFen="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+function parseFen(fen){let f=fen.split(/\s+/),b=Array(128).fill(".");f[0].split("/").forEach((row,r)=>{let c=0;for(let x of row){if(/\d/.test(x))c+=+x;else b[r*16+c++]=x;}});return {b,turn:f[1]==="w"?1:-1,castle:f[2],ep:f[3]==="-"?-1:idx(f[3]),half:+f[4],full:+f[5]};}
+function idx(s){return (8-+s[1])*16+files.indexOf(s[0])}
+function name(i){return files[i&7]+(8-(i>>4))}
+function on(i){return i>=0&&i<128&&!(i&0x88)}
+function color(p){return p==="."?0:p===p.toUpperCase()?1:-1}
+const knight=[-33,-31,-18,-14,14,18,31,33],bishop=[-17,-15,15,17],rook=[-16,-1,1,16],king=[-17,-16,-15,-1,1,15,16,17];
+function attacked(s,t,by){for(let f=0;f<128;f++){if(!on(f)||color(s.b[f])!==by)continue;let p=s.b[f].toLowerCase();if(p==="p"){if(t===f-16*by-1||t===f-16*by+1)return true;continue;}let ds=p==="n"?knight:p==="b"?bishop:p==="r"?rook:p==="q"?[...bishop,...rook]:king;for(let d of ds){let q=f+d;while(on(q)){if(q===t)return true;if(s.b[q]!== "."||p==="n"||p==="k")break;q+=d;}}}return false}
+function inCheck(s,c=s.turn){let k=s.b.indexOf(c===1?"K":"k");return attacked(s,k,-c)}
+function apply(s,m){let [f,t,prom="",flag=""]=m,b=s.b.slice(),piece=b[f],capt=b[t],cr=s.castle; b[f]=".";b[t]=prom?(s.turn===1?prom.toUpperCase():prom):piece;if(flag==="ep")b[t+16*s.turn]=".";if(flag==="castle"){let rf=t>f?f+3:f-4,rt=t>f?f+1:f-1;b[rt]=b[rf];b[rf]=".";}
+if(piece==="K")cr=cr.replace("K","").replace("Q","");if(piece==="k")cr=cr.replace("k","").replace("q","");const rb={119:"K",112:"Q",7:"k",0:"q"};if(piece.toLowerCase()==="r"&&rb[f])cr=cr.replace(rb[f],"");if(capt.toLowerCase()==="r"&&rb[t])cr=cr.replace(rb[t],"");
+return {b,turn:-s.turn,castle:cr||"-",ep:piece.toLowerCase()==="p"&&Math.abs(t-f)===32?(f+t)/2:-1,half:piece.toLowerCase()==="p"||capt!=="."||flag==="ep"?0:s.half+1,full:s.full+(s.turn===-1?1:0)}}
+function pseudo(s){let out=[];for(let f=0;f<128;f++){if(!on(f)||color(s.b[f])!==s.turn)continue;let p=s.b[f].toLowerCase();const add=(t,flag="")=>{if(s.b[t].toLowerCase()==="k")return;if(p==="p"&&(t>>4===0||t>>4===7))for(let q of ["q","r","b","n"])out.push([f,t,q,flag]);else out.push([f,t,"",flag])};
+if(p==="p"){let t=f-16*s.turn;if(on(t)&&s.b[t]==="."){add(t);let u=t-16*s.turn;if((s.turn===1?f>>4===6:f>>4===1)&&s.b[u]===".")add(u)}for(let d of [-1,1]){let u=t+d;if(!on(u))continue;if(color(s.b[u])===-s.turn)add(u);else if(u===s.ep&&s.b[u]==="."&&s.b[u+16*s.turn]===(s.turn===1?"p":"P"))add(u,"ep")}}
+else{let ds=p==="n"?knight:p==="b"?bishop:p==="r"?rook:p==="q"?[...bishop,...rook]:king;for(let d of ds){for(let t=f+d;on(t);t+=d){if(color(s.b[t])===s.turn)break;add(t);if(s.b[t]!=="."||p==="n"||p==="k")break;}}
+let home=s.turn===1?116:4,rights=s.turn===1?["K","Q"]:["k","q"],r=s.turn===1?"R":"r";if(p==="k"&&f===home&&!inCheck(s)){if(s.castle.includes(rights[0])&&s.b[f+3]===r&&s.b[f+1]==="."&&s.b[f+2]==="."&&!attacked(s,f+1,-s.turn)&&!attacked(s,f+2,-s.turn))add(f+2,"castle");if(s.castle.includes(rights[1])&&s.b[f-4]===r&&s.b[f-1]==="."&&s.b[f-2]==="."&&s.b[f-3]==="."&&!attacked(s,f-1,-s.turn)&&!attacked(s,f-2,-s.turn))add(f-2,"castle");}}
+}return out}
+function legal(s){return pseudo(s).filter(m=>!inCheck(apply(s,m),s.turn))}
+function san(s,m){let [f,t,prom,flag]=m,p=s.b[f].toUpperCase(),cap=s.b[t]!=="."||flag==="ep",z="";if(flag==="castle")z=t>f?"O-O":"O-O-O";else{if(p!=="P"){z=p;let others=legal(s).filter(x=>x[0]!==f&&x[1]===t&&s.b[x[0]]===s.b[f]);if(others.length)z+=!others.some(x=>(x[0]&7)===(f&7))?name(f)[0]:!others.some(x=>(x[0]>>4)===(f>>4))?name(f)[1]:name(f)}else if(cap)z=name(f)[0];z+=(cap?"x":"")+name(t)+(prom?"="+prom.toUpperCase():"")}let n=apply(s,m);return z+(inCheck(n)?legal(n).length?"+":"#":"")}
+function status(){let ls=legal(board);if(!ls.length){gameOver=true;return inCheck(board)?"Skakmat! "+(board.turn===1?"Hitam":"Putih")+" menang.":"Remis — stalemate."}if(board.half>=100)return (board.turn===1?"Putih":"Hitam")+" jalan — aturan 50 langkah dapat diklaim.";return (board.turn===1?"Giliran Putih":"Giliran Hitam")+(inCheck(board)?" — SKAK!":"")}
+function render(){const el=document.getElementById("board");el.innerHTML="";legalMoves=legal(board);for(let i=0;i<128;i++){if(!on(i))continue;let btn=document.createElement("button");btn.className="square "+((((i>>4)+(i&7))%2)?"dark":"light");btn.dataset.sq=i;btn.setAttribute("aria-label",name(i));let piece=board.b[i];if(piece!=="."){let span=document.createElement("span");span.textContent=glyph[piece];span.className=color(piece)===1?"white-piece":"black-piece";btn.appendChild(span)}if((i&7)===0){let c=document.createElement("span");c.className="coordinates";c.textContent=8-(i>>4);btn.appendChild(c)}if((i>>4)===7){let c=document.createElement("span");c.className="coordinates";c.style.left="auto";c.style.right="3px";c.style.top="auto";c.style.bottom="1px";c.textContent=files[i&7];btn.appendChild(c)}
+if(selected===i)btn.classList.add("selected");if(selected!==null&&legalMoves.some(m=>m[0]===selected&&m[1]===i)){btn.classList.add(piece==="."?"target":"capture")}
+btn.addEventListener("click",()=>clickSquare(i));el.appendChild(btn)}
+document.getElementById("status").textContent=status();document.getElementById("undo").disabled=history.length===0;document.getElementById("moveList").textContent=moves.length?moves.join("   "):"Belum ada langkah."}
+function clickSquare(i){if(gameOver)return;let p=board.b[i];if(selected!==null){let choices=legalMoves.filter(m=>m[0]===selected&&m[1]===i);if(choices.length){if(choices.length>1){promotionMoves=choices;document.getElementById("promotion").classList.add("show");return}play(choices[0]);return}}
+if(color(p)===board.turn){selected=i;render()}else{selected=null;render()}}
+function play(m){history.push({board:structuredClone(board),moves:moves.slice()});let label=board.full+(board.turn===1?". ":"... ")+san(board,m);board=apply(board,m);moves.push(label);selected=null;document.getElementById("promotion").classList.remove("show");promotionMoves=null;render()}
+document.querySelectorAll("[data-piece]").forEach(b=>b.addEventListener("click",()=>{let p=b.dataset.piece,m=promotionMoves.find(x=>x[2]===p);if(m)play(m)}));
+document.getElementById("undo").addEventListener("click",()=>{if(!history.length)return;let h=history.pop();board=h.board;moves=h.moves;gameOver=false;selected=null;render()});
+document.getElementById("restart").addEventListener("click",startGame);
+function startGame(){let s=parseFen(initialFen);board=s;turn=s.turn;history=[];moves=[];selected=null;gameOver=false;promotionMoves=null;document.getElementById("promotion").classList.remove("show");render()}
+startGame();
+</script>
 </body>
 </html>
